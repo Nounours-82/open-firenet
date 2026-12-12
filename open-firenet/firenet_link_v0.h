@@ -6,7 +6,7 @@
 //    (probe sent) or 2 (an ACK 0x06 was seen); a frame of 3 bytes "NNN" is a READ, "NNN=value" is a WRITE;
 //  - it answers STX digits ETX (value), ACK 0x06 or NAK 0x15.
 // The class reads codes and logs the replies. The only frames it can write are those of v0::writeFrame(): stop, mode, manual
-// power, set points, frost protection and comfort power level, each within the range of the stove display (nothing was sent to a stove yet).
+// power, set points, frost protection and thermostat power level, each within the range of the stove display (nothing was sent to a stove yet).
 // The stove answers a write with nothing at all (not even an ACK / NAK, fn 0x80034c34 only empties its buffer after
 // fn 0x80034d80), so every write is followed by a read of the same code, which is the only confirmation.
 #pragma once
@@ -55,9 +55,11 @@ inline bool startAllowed(long errMask, long mainState, long subState, long onOff
 //   088 frost protection on / off: 0 or 1. 089 its temperature: whole degrees, 4..10. Both are plain byte stores in the
 //                  stove (0x80035362, 0x8003537a, into 0x6824+0x6e / +0x6f); the frost protection starts the stove by itself
 //                  when the room is colder than 089, which is what it is for (0x80022fa4).
-//   092 power level of the comfort mode: 1..4 (the range of the stove display, "Leistungsbedarf").
+//   092 power level of the room thermostat settings (effect not known): 1..4 (the range of the stove display, "Leistungsbedarf").
 // Returns an empty string for any other code or value (091, the room sensor offset, is read but not written: it was only ever
 // read as 0, so its meaning is not proven).
+// Never add 027, 028, 029 or 032 here: the stove takes them as writes of its main state, its sub state, an output not identified
+// and the ignition element, past its own sequence (read in the stove's code). This function is the only way a write frame is built.
 inline std::string writeFrame(int code, long value) {
   bool ok = false;
   switch (code) {
@@ -115,18 +117,19 @@ public:
   static constexpr uint32_t READ_GAP_MS = 250;    // the stove answers in about 40 ms (issue #110 logs); 1500 was a cautious first value
   static constexpr int ROUNDS = 10;             // all codes per round (about 6 s), then stop until the next 0x16 when nothing ever answered
   // Live codes, read in every cycle. From the stove's own application (SUMO 2.25 disassembly) and from what it answered on a stove
-  // (issue #110): 001 = flame temperature and 000 = room temperature (integers), 012 = grate contact (very probable), 016/017 = external
-  // request and pressure switch, 027/028 = main state and sub state, 005 = auger in per mille, 019 = auger current, 007 = flue fan.
-  // 013, 029 and 032 are digital inputs not identified yet; 002 to 004 are error values (0 at rest).
+  // (issue #110): 001 = flame temperature and 000 = room temperature (integers), 012 = pressure switch, 013 = grate contact,
+  // 016 = pellet lid, 017 = external request, 032 = ignition element, 027/028 = main state and sub state, 005 = auger in per mille,
+  // 019 = auger current, 007 = flue fan. 029 is a digital input not identified yet; 002 / 003 are the error and warning words, 004 a
+  // state word (all 0 at rest). See firenet_v0_map.h.
   static constexpr int CODE_COUNT = 16;
   static constexpr int CODES[CODE_COUNT] = {27, 28, 1, 0, 12, 13, 16, 17, 29, 32, 2, 3, 4, 5, 7, 19};
   // Settings and texts of the stove, read a few at a time after the live codes, from the first to the last and again (they do not
   // change by themselves; only a change is logged): 023 to 026, 034 to 046 (struct fields), 047 to 092 (parameters, with seven pairs of
   // shorts that look like one time range per weekday), 900 to 917 (texts such as versions and the stove clock).
   static constexpr int CFG_PER_CYCLE = 8;
-  static constexpr int CFG_COUNT = 77;
+  static constexpr int CFG_COUNT = 78;
   static constexpr int CFG[CFG_COUNT] = {
-    23, 24, 25, 26, 34, 35, 37, 38, 39, 41, 43, 44, 46,
+    23, 24, 25, 26, 34, 35, 37, 38, 39, 41, 43, 44, 45, 46,
     47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78,
     79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92,
     900, 901, 902, 903, 904, 905, 906, 907, 908, 909, 910, 911, 912, 913, 914, 915, 916, 917};

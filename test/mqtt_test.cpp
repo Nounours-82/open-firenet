@@ -32,6 +32,10 @@ int main() {
     int n = 0;
     mqtt::forEachValue(json, [&](std::string_view, std::string_view, std::string_view) { return ++n < 2; });
     CH("walk: stops when the callback says so", n == 2);
+    std::string esc = "{\"ext\":{\"status\":\"bad \\\"x\\\" } {\",\"a\":1},\"stove\":{\"state\":\"heating\"}}";
+    std::vector<std::string> seen2;
+    mqtt::forEachValue(esc, [&](std::string_view s, std::string_view k, std::string_view v) { seen2.push_back(std::string(s) + "/" + std::string(k) + "=" + std::string(v)); return true; });
+    CH("walk: an escaped quote does not end a string", seen2.size() == 3 && seen2[1] == "ext/a=1" && seen2[2] == "stove/state=heating");
     mqtt::SentValues sv;
     uint64_t t1 = mqtt::SentValues::topicHash("stove", "state"), t2 = mqtt::SentValues::topicHash("stove", "n");
     CH("sent: nothing known at first", !sv.same(t1, mqtt::SentValues::valueHash("heating")));
@@ -92,10 +96,10 @@ int main() {
     bool counters = true; int seen = 0;                                      // the counters are "unknown" in Home Assistant while the bridge publishes null
     for (size_t i = 0; i < n; i++) {
       mqtt::discoveryEntity(i, dev, false, topic, payload);
-      for (const char* k : {"pellets_total_kg", "pellet_hours", "log_runtime", "service_countdown_kg"})
+      for (const char* k : {"pellets_total_kg", "pellet_hours", "log_runtime", "service_countdown_kg", "ignition_count", "on_off_cycles"})
         if (topic.find(std::string("/") + k + "/config") != std::string::npos) { seen++; if (payload.find("None if value == 'null'") == std::string::npos) counters = false; }
     }
-    CH("discovery: the pellet and service counters read null as unknown", counters && seen == 4);
+    CH("discovery: the pellet and service counters read null as unknown", counters && seen == 6);
     mqtt::discoveryEntity(0, dev, false, topic, payload);
     CH("discovery: first entity is the climate, under the device id", topic == "homeassistant/climate/openfirenet_45eac8/stove/config");
     CH("discovery: the climate carries the device description", payload.find("\"manufacturer\":\"RIKA\",\"model\":\"DOMO\",\"sw_version\":\"3.4.0\"") != std::string::npos);

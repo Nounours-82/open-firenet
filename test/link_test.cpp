@@ -809,6 +809,105 @@ int main(){
        w.find("GET_WIFI_VERSION_GET_CDCDEVICE_VERSION") != std::string::npos);
   }
 
+  // DOMO / 2.28 flow: named posts kept in place, registrations cleared at every new handshake, UNFINISHED re-links.
+  {
+    std::string w; uint32_t c = 1000;
+    DongleLink l([&](const uint8_t* d, size_t n) { w.append((const char*)d, n); }, [&]() { return c; });
+    auto rx = [&](const std::string& f) { for (char ch : f) l.onByte(ch); c += 60; l.poll(); };
+    auto drainL = [&]() { for (int i = 0; i < 64 && !l.txIdle(); i++) { c += DongleLink::TX_GAP_MS; l.poll(); } };
+    l.poll(); drainL();
+    rx("GET_CDCDEVICE_VERSION_FINISHED");
+    CH("domo: acknowledged", l.model().version_ack && l.model().version_profile == DongleLink::DETECT_V3);
+    CH("domo: nothing registered yet", !l.domoSensorsRegistered() && !l.domoControlsRegistered());
+    l.pollSensors({"roomTemp"}); drainL();
+    std::string full = "POST_SENSORS=0; ";
+    for (int i = 0; i < 88; i++) { full += sensName(i, 1); full += "=" + std::to_string(i) + "; "; }
+    rx(full);
+    CH("domo: a full named list completes the sensor registration", l.domoSensorsRegistered() && l.model().sensors_pos.size() == 88);
+    l.pollControls({"onOff"}); drainL();
+    CH("domo: controls registered", l.domoControlsRegistered());
+    rx("POST_SENSORS=0; roomTemp=191; ");
+    CH("domo: a short post updates in place", l.model().sensors_pos.size() == 88 && l.model().sensors_pos[0] == 191 &&
+       l.model().sensors.at("roomTemp") == 191 && l.model().sensors_pos[1] == 1 && l.domoSensorsRegistered());
+    rx("POST_SENSORS=0; flame=250; mainState=4; ");
+    CH("domo: several changed values at their own index", l.model().sensors_pos[1] == 250 &&
+       l.model().sensors_pos[sensIndexByName("mainState")] == 4 && l.model().sensors_pos.size() == 88);
+    w.clear();
+    rx("GET_CDCDEVICE_VERSION_UNFINISHED");
+    drainL();
+    CH("domo: UNFINISHED after the ack starts the handshake again", !l.model().version_ack && l.model().link_losses == 1 &&
+       w.find("GET_CDCDEVICE3_VERSION=0; ") != std::string::npos);
+    CH("domo: the registrations are cleared for the new handshake", !l.domoSensorsRegistered() && !l.domoControlsRegistered());
+    CH("domo: the last values stay known meanwhile", l.model().sensors.at("roomTemp") == 191);
+    w.clear();
+    rx("GET_CDCDEVICE_VERSION_UNFINISHED");
+    drainL();
+    CH("domo: UNFINISHED before the ack is ignored", w.empty() && l.model().link_losses == 1);
+    rx("GET_CDCDEVICE_VERSION_FINISHED");
+    CH("domo: acknowledged again", l.model().version_ack);
+  }
+
+  // Thermostat power level (record 32) on a 2.28 / 2.29: sent last, with the full frame, once the stove posted its records.
+  {
+    std::string w; uint32_t c = 1000;
+    DongleLink l([&](const uint8_t* d, size_t n) { w.append((const char*)d, n); }, [&]() { return c; });
+    auto rx = [&](const std::string& f) { for (char ch : f) l.onByte(ch); c += 60; l.poll(); };
+    auto drainL = [&]() { for (int i = 0; i < 64 && !l.txIdle(); i++) { c += DongleLink::TX_GAP_MS; l.poll(); } };
+    l.poll(); drainL();
+    rx("GET_CDCDEVICE_VERSION_FINISHED");
+    std::string pc = "POST_CONTROLS=0; ";
+    for (int i = 0; i < 31; i++) pc += ctrlName(i) + "=" + std::to_string(i == 1 ? 1 : (i == 2 ? 2 : (i == 3 ? 70 : (i == 4 ? 200 : 0)))) + "; ";
+    rx(pc);
+    w.clear();
+    l.applyControls({{"roomSensorPower", 3}}); drainL();
+    CH("power: not sent before the stove posted its room offset", w.find("roomSensorPower=") == std::string::npos);
+    rx(pc + "roomTempOffset=-5; roomSensorPower=2; ");
+    CH("power: read from the stove", l.model().controls.at("roomSensorPower") == 2 && l.model().controls_pos.size() >= 33);
+    w.clear();
+    l.applyControls({{"roomSensorPower", 3}}); drainL();
+    CH("power: sent last, after the room offset", w.find("roomTempOffset=-5; roomSensorPower=3; ") != std::string::npos);
+    CH("power: kept in the model", l.model().controls.at("roomSensorPower") == 3 && l.model().controls_pos[32] == 3);
+    w.clear();
+    l.applyControls({{"mode", 1}}); drainL();
+    CH("power: the stove's value goes with any other command", w.find("roomSensorPower=3; ") != std::string::npos);
+    w.clear();
+    l.applyControls({{"roomSensorPower", 7}}); drainL();
+    CH("power: out of range is not taken", w.find("roomSensorPower=7") == std::string::npos && l.model().controls.at("roomSensorPower") == 3);
+  }
+
+  // Status pushed to a DOMO (issue #176): once after the handshake, on a change of address / network / signal, and every 5 min.
+  {
+    std::string w; uint32_t c = 1000;
+    DongleLink l([&](const uint8_t* d, size_t n) { w.append((const char*)d, n); }, [&]() { return c; });
+    auto rx = [&](const std::string& f) { for (char ch : f) l.onByte(ch); c += 60; l.poll(); };
+    auto drainL = [&]() { for (int i = 0; i < 64 && !l.txIdle(); i++) { c += DongleLink::TX_GAP_MS; l.poll(); } };
+    auto pushes = [&]() { size_t n = 0, p = 0; while ((p = w.find("GET_CDCDEVICE_STATUS=0;", p)) != std::string::npos) { n++; p++; } return n; };
+    l.setCredentials("MyHome", "secret", "192.168.1.68", "98:C3:77:BC:05:78");
+    l.setRssi(-63);
+    l.poll(); drainL();
+    CH("status: not due before the handshake", !l.statusDue());
+    rx("GET_CDCDEVICE_VERSION_FINISHED");
+    CH("status: due once acknowledged", l.statusDue());
+    w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: pushed with the measured signal", pushes() == 1 && w.find("\n-63\n") != std::string::npos);
+    w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: not pushed again while nothing changed", pushes() == 0);
+    l.setRssi(-68); w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: a small change of signal does not push it", pushes() == 0);
+    l.setRssi(-74); w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: 10 dBm or more pushes it", pushes() == 1 && w.find("\n-74\n") != std::string::npos);
+    l.setCredentials("MyHome", "secret", "192.168.1.70", "98:C3:77:BC:05:78");
+    w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: a new address pushes it", pushes() == 1 && w.find("192.168.1.70") != std::string::npos);
+    c += DongleLink::STATUS_REFRESH_MS; w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: refreshed after 5 minutes", pushes() == 1);
+    l.setRssi(0); w.clear(); l.pushStatusIfDue(); drainL();
+    CH("status: Ethernet (no signal) is sent as -1", w.find("\n-1\n") != std::string::npos);
+    rx("GET_CDCDEVICE_VERSION_UNFINISHED"); drainL();
+    rx("GET_CDCDEVICE_VERSION_FINISHED");
+    CH("status: due again after a new handshake", l.statusDue());
+  }
+
   std::cout << ok << " ok, " << ko << " failures\n";
   return ko ? 1 : 0;
 }

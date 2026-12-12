@@ -419,10 +419,14 @@ input[type=range]::-webkit-slider-thumb {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 16px;
 }
-/* Settings tab: at most two cards per row, one on narrow screens */
+/* Settings tab: at most two cards per row, one on narrow screens. Each card keeps its own height; the Thermostat card,
+   the tallest, spans two rows so that the next card moves up under the frost protection. */
 .params-grid {
   grid-template-columns: repeat(auto-fit, minmax(max(280px, calc(50% - 8px)), 1fr));
+  grid-auto-flow: row dense;
+  align-items: start;
 }
+.params-grid #offsetCard { grid-row: span 2; }
 .fan-card {
   background: #1a202c;
   border: 1px solid var(--border);
@@ -726,6 +730,7 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
 #screenBright::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #f97316; border: 3px solid #f1f5f9; box-shadow: 0 0 8px rgba(249,115,22,0.6); }
 #screenBright:focus-visible { box-shadow: 0 0 0 3px rgba(249,115,22,0.35); }
 /* Screen off: the whole configuration stays visible but cannot be changed */
+.scr-savebar button:disabled { opacity: 0.4; filter: grayscale(1); cursor: default; }
 .scr-disabled { opacity: 0.45; pointer-events: none; }
 .scr-savebar { display: none; position: sticky; bottom: 8px; z-index: 5; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.85rem; padding: 10px 14px; border: 1px solid var(--amber); border-radius: 12px; background: #11151f; box-shadow: 0 4px 16px rgba(0,0,0,0.45); }
 /* Screen tab: one card per screen of the key's display, drawn as the key draws it */
@@ -883,16 +888,18 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
       </div>
     </div>
 
-    <div class="card card-gauge" data-card="hopper" id="hopperCard" style="display:none">
-      <div class="card-tools"></div>
-      <div class="card-header">
-        <span id="lblHopperHeader">Charge de la trémie</span>
-        <span class="ic-slot" data-ic="package"></span>
+    <div id="extDashboardCards" style="display:contents">
+      <div class="card card-gauge" data-card="hopper" id="hopperCard" style="display:none">
+        <div class="card-tools"></div>
+        <div class="card-header">
+          <span id="lblHopperHeader">Charge de la trémie</span>
+          <span class="ic-slot" data-ic="package"></span>
+        </div>
+        <div class="card-val">
+          <span id="hopperPercent">--</span><span class="unit">%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="hopperBar" style="width:0%"></div></div>
       </div>
-      <div class="card-val">
-        <span id="hopperPercent">--</span><span class="unit">%</span>
-      </div>
-      <div class="progress-bar"><div class="progress-fill" id="hopperBar" style="width:0%"></div></div>
     </div>
 
     <div class="card" data-card="runtime">
@@ -1203,16 +1210,16 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
           </div>
         </div>
 
-        <!-- Room Temperature Offset Calibration -->
+        <!-- Thermostat: room temperature offset, and the power level (official RoomPowerRequest, 1 to 4) once the stove has sent it -->
         <div class="fan-card" id="offsetCard" style="padding:16px">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div style="display:flex;align-items:center;gap:8px;font-weight:700">
-              <span class="ic-slot" data-ic="thermometer"></span> <span id="lblOffsetSubTitle">Calibrage sonde ambiance</span>
+              <span class="ic-slot" data-ic="thermometer"></span> <span id="lblThermostatTitle">Thermostat</span>
             </div>
           </div>
           <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;justify-content:space-between;align-items:baseline">
-              <span id="lblOffsetDesc" style="font-size:0.85rem;color:var(--text-dim);font-weight:600">Décalage appliqué</span>
+              <span id="lblOffsetSubTitle" style="font-size:0.85rem;color:var(--text-dim);font-weight:600">Correction température ambiante</span>
               <span class="val" style="font-size:1.2rem;font-weight:700"><span id="roomOffsetVal">0.0</span> <small style="font-size:0.85rem;color:var(--text-muted)">°C</small></span>
             </div>
             <div class="slider-row">
@@ -1221,6 +1228,18 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
               <button class="btn-step" type="button" onclick="stepSlider('roomOffsetRange', 1)">+</button>
             </div>
             <button class="btn-apply" id="btnApplyRoomOffset" onclick="applyRoomOffset()" disabled>Valider</button>
+          </div>
+          <div id="powerLevelRow" style="margin-top:18px;display:none;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <span id="lblPowerLevelDesc" style="font-size:0.85rem;color:var(--text-dim);font-weight:600">Niveau de puissance (1 à 4)</span>
+              <span class="val" style="font-size:1.2rem;font-weight:700"><span id="powerLevelVal">3</span></span>
+            </div>
+            <div class="slider-row">
+              <button class="btn-step" type="button" onclick="stepSlider('powerLevelRange', -1)">−</button>
+              <input type="range" id="powerLevelRange" min="1" max="4" step="1" value="3" oninput="onPowerLevelInput(this.value)">
+              <button class="btn-step" type="button" onclick="stepSlider('powerLevelRange', 1)">+</button>
+            </div>
+            <button class="btn-apply" id="btnApplyPowerLevel" onclick="applyPowerLevel()" disabled>Valider</button>
           </div>
         </div>
 
@@ -1250,15 +1269,29 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
       <button type="button" class="subtab-btn bridge-tab" id="bridgeTabBtnMqtt" onclick="showBridgeTab('bridge-mqtt')"><span class="ic-slot" data-ic="repeat"></span> <span id="lblBridgeTabMqtt">MQTT</span></button>
       <button type="button" class="subtab-btn bridge-tab" id="bridgeTabBtnSystem" onclick="showBridgeTab('bridge-system')"><span class="ic-slot" data-ic="settings"></span> <span id="lblBridgeTabSystem">Système</span></button>
       <button type="button" class="subtab-btn bridge-tab" id="bridgeTabBtnScreen" onclick="showBridgeTab('bridge-screen')"><span class="ic-slot" data-ic="monitor"></span> <span id="lblBridgeTabScreen">Écran</span></button>
+      <button type="button" class="subtab-btn bridge-tab" id="bridgeTabBtnExt" style="display:none" onclick="showBridgeTab('bridge-ext')"><span class="ic-slot" data-ic="plug"></span> <span id="lblBridgeTabExt">Extensions</span></button>
     </div>
     <div class="bridge-panel" id="bridge-net">
     <div class="card" style="gap:16px">
       <h3 id="lblNetTitle">Configuration Réseau</h3>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <label for="ethernetBoard" id="lblConnection">Connexion</label>
+        <select class="input-text" id="ethernetBoard" onchange="updateEthernetDirty()" disabled>
+          <option value="none" id="optConnectionWifi">Wi-Fi</option>
+          <option value="waveshare_s3_eth" id="optConnectionEthernet">Ethernet (Waveshare ESP32-S3-ETH)</option>
+        </select>
+      </div>
+      <div class="scr-savebar" id="connectionSaveRow" style="justify-content:flex-end">
+        <span id="lblConnectionUnsaved" style="color:var(--amber);margin-right:auto" hidden></span>
+        <button type="button" class="btn-lang" id="btnConnectionCancel" style="padding:6px 12px;font-size:0.85rem" onclick="cancelEthernet()" disabled></button>
+        <button type="button" class="power-btn" id="btnConnectionSave" style="padding:6px 16px;font-size:0.85rem" onclick="saveEthernet()" disabled></button>
+      </div>
       <div style="display:flex;justify-content:space-between;color:var(--text-dim);font-size:0.9rem;flex-wrap:wrap;gap:8px">
         <span><span id="lblNetModePrefix">Mode : </span><b id="netMode">--</b></span>
         <span>IP : <b id="netIp">--</b></span>
-        <span><span id="lblNetRssiPrefix">Signal RSSI : </span><b id="netRssi">--</b> dBm</span>
+        <span id="wifiSignal"><span id="lblNetRssiPrefix">Signal RSSI : </span><b id="netRssi">--</b> dBm</span>
       </div>
+      <div id="wifiSettings">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
         <label id="lblJoinWifi" style="font-size:0.9rem;font-weight:600">Rejoindre un réseau WiFi (2.4 GHz) :</label>
         <button class="btn-lang" id="btnScan" style="padding:4px 10px;font-size:0.8rem" onclick="scanWifi()"><span class="ic-slot" data-ic="refresh-cw"></span> <span class="lbl">Scanner</span></button>
@@ -1282,6 +1315,7 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
         </div>
         <p id="captiveHint" style="font-size:0.8rem;color:var(--text-dim);margin:2px 0 0 0;text-align:center"></p>
       </form>
+      </div>
     </div>
     <div class="card" style="gap:12px" id="wifiPsCard">
       <h3 id="lblWifiPsTitle"></h3>
@@ -1422,6 +1456,26 @@ input:checked + .slider-switch:before { transform: translateX(20px); background-
       <button type="button" class="btn-lang" id="btnScreenCancel" style="padding:6px 12px;font-size:0.85rem" onclick="cancelScreens()">Annuler</button>
       <button type="button" class="power-btn" id="btnScreenSave" style="padding:6px 16px;font-size:0.85rem" onclick="saveScreens()">Valider</button>
     </div>
+    </div>
+    </div>
+    <div class="bridge-panel" id="bridge-ext" style="display:none">
+    <div class="card" style="gap:12px" id="extensionsCard">
+      <h3 id="lblExtTitle">Extensions</h3>
+      <div style="border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <b id="lblExtI2cTitle" style="font-size:0.85rem">Bus I2C partagé</b>
+          <span id="extI2cStatus" style="font-size:0.8rem;color:var(--text-dim)"></span>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <label style="flex:1;min-width:110px;display:flex;flex-direction:column;gap:4px;font-size:0.8rem;color:var(--text-dim)"><span id="lblExtI2cSda">SDA (GPIO)</span>
+            <input class="input-text" id="extI2cSda" type="number" min="0" max="48" placeholder="-"></label>
+          <label style="flex:1;min-width:110px;display:flex;flex-direction:column;gap:4px;font-size:0.8rem;color:var(--text-dim)"><span id="lblExtI2cScl">SCL (GPIO)</span>
+            <input class="input-text" id="extI2cScl" type="number" min="0" max="48" placeholder="-"></label>
+          <button type="button" class="power-btn" id="btnSaveI2c" style="padding:6px 14px;font-size:0.85rem" onclick="saveI2cPins()">Enregistrer</button>
+        </div>
+        <span id="extI2cNote" style="font-size:0.8rem;color:var(--text-dim)"></span>
+      </div>
+      <div id="extList" style="display:flex;flex-direction:column;gap:10px"></div>
     </div>
     </div>
     <div class="bridge-panel" id="bridge-system" style="display:none">
@@ -1758,11 +1812,13 @@ const I18N = {
     bakeTemp: "Température du four",
     offsetTitle: "CALIBRAGE SONDE D'AMBIANCE",
     offsetSubTitle: "Correction température ambiante",
-    offsetDesc: "Décalage appliqué",
+    thermostatTitle: "Thermostat",
+    powerLevelDesc: "Niveau de puissance (1 à 4)",
     pageStove: "Poêle",
     pageBridge: "Clé",
     pageDiag: "Diagnostic",
     pageScreen: "Écran",
+    pageExtensions: "Extensions",
     screenTitle: "Affichage",
     screenListTitle: "Écrans affichés",
     screenHelp: "Choisissez les informations que l'écran de la clé affiche et leur ordre : cochez pour activer, glissez une carte ou utilisez les flèches pour la déplacer. Un écran sans donnée (par exemple l'entretien sur un poêle qui ne le donne pas) est sauté.",
@@ -1792,6 +1848,11 @@ const I18N = {
     screenApply: "Valider",
     screenCancel: "Annuler",
     screenUnsaved: "Modifications non enregistrées",
+    connectionLabel: "Connexion",
+    connectionWifi: "Wi-Fi",
+    connectionEthernet: "Ethernet (Waveshare ESP32-S3-ETH)",
+    connectionConfirm1: "Uniquement pour une Waveshare ESP32-S3-ETH. Le Wi-Fi sera désactivé et les GPIO 9 à 14 seront utilisés ; sur une autre carte, ils peuvent servir à autre chose. Si la connexion filaire ne reçoit pas d’adresse sous 20 secondes, le point d’accès Open-Firenet-Setup s’ouvre pour vous permettre de revenir au Wi-Fi.",
+    connectionConfirm2: "Dernière confirmation : êtes-vous certain que cette clé est une Waveshare ESP32-S3-ETH ?",
     screenBoardTitle: "Matériel",
     screenBoardLabel: "Carte avec écran :",
     screenBoardNone: "Aucun",
@@ -1845,6 +1906,20 @@ const I18N = {
     logTx: "Clef → Poêle (TX)",
     txGapTitle: "Délai entre trames vers le poêle",
     txGapDefault: "Défaut (150)",
+    extTitle: "Extensions",
+    extI2cTitle: "Bus I2C partagé",
+    extI2cSda: "Broche SDA (GPIO)",
+    extI2cScl: "Broche SCL (GPIO)",
+    extSave: "Enregistrer",
+    extSaved: "Enregistré",
+    extEnabled: "Activée",
+    extI2cReady: "Prêt",
+    extI2cIdle: "Inactif",
+    extError: "Erreur",
+    extOk: "OK",
+    extStopped: "Arrêtée",
+    extNotStarted: "Non démarrée",
+    extFault: "En panne, nouvel essai automatique",
     txGapHelp: "Appliqué immédiatement et conservé après redémarrage. Trop bas : le poêle peut ne traiter qu'une trame sur deux.",
     logAuto: "Auto",
     logDownload: "Télécharger",
@@ -1916,7 +1991,7 @@ const I18N = {
     accessSaved: "Enregistré ✓",
     accessError: "Échec de l'enregistrement",
     mqttSaveFailed: "Non enregistré",
-    mqttStatus: { "disabled": "Désactivé", "connected": "Connecté", "connecting": "Connexion…", "waiting for Wi-Fi": "En attente du Wi-Fi", "broker unreachable": "Broker injoignable", "refused: wrong user or password": "Refusé : utilisateur ou mot de passe incorrect", "refused by the broker": "Refusé par le broker", "no answer from the broker": "Le broker ne répond pas", "connection lost": "Connexion perdue", "certificate not trusted": "Certificat non reconnu", "secure connection failed": "Échec de la connexion chiffrée" },
+    mqttStatus: { "disabled": "Désactivé", "connected": "Connecté", "connecting": "Connexion…", "waiting for network": "En attente du réseau", "broker unreachable": "Broker injoignable", "refused: wrong user or password": "Refusé : utilisateur ou mot de passe incorrect", "refused by the broker": "Refusé par le broker", "no answer from the broker": "Le broker ne répond pas", "connection lost": "Connexion perdue", "certificate not trusted": "Certificat non reconnu", "secure connection failed": "Échec de la connexion chiffrée" },
     netModePrefix: "Mode : ",
     netRssiPrefix: "Signal RSSI : ",
     joinWifi: "Rejoindre un réseau WiFi (2.4 GHz) :",
@@ -1930,6 +2005,17 @@ const I18N = {
     stoveErrorTitle: "Erreur du poêle",
     stoveErrorCode: "Code",
     stoveErrorPelletsEmpty: "Réservoir de pellets vide",
+    err225NoPellets: "Plus de pellets",
+    err225Lid: "Trappe du réservoir ouverte",
+    err225NotIgnited: "Pas d'allumage",
+    err225Grate: "Grille défectueuse",
+    err225FlameSensor: "Sonde de flamme défectueuse",
+    err225AugerDefect: "Moteur de la vis défectueux",
+    err225AugerBlocked: "Moteur de la vis bloqué",
+    err225FlueFan: "Ventilateur de fumées défectueux",
+    err225LowPressure: "Dépression insuffisante",
+    err225AugerComm: "Pas de communication avec le moteur de la vis",
+    err225Display: "Pas de communication avec l'écran tactile",
     linkHintNoHostTitle: "La clé n'est pas reliée au poêle en USB",
     linkHintNoHostDesc: "Branchez le poêle sur le port USB natif de la carte (marqué « USB », pas « UART » ou « COM »), avec un câble de données, et vérifiez que le poêle est sous tension.",
     linkHintSilentTitle: "Le poêle ne répond pas",
@@ -2136,11 +2222,13 @@ const I18N = {
     bakeTemp: "Oven temperature",
     offsetTitle: "ROOM SENSOR CALIBRATION",
     offsetSubTitle: "Room temperature offset",
-    offsetDesc: "Applied calibration offset",
+    thermostatTitle: "Thermostat",
+    powerLevelDesc: "Power level (1 to 4)",
     pageStove: "Stove",
     pageBridge: "Bridge",
     pageDiag: "Diagnostics",
     pageScreen: "Screen",
+    pageExtensions: "Extensions",
     screenTitle: "Display",
     screenListTitle: "Screens shown",
     screenHelp: "Choose what the key's screen shows and in which order: tick to enable, drag a card or use the arrows to move it. A screen with no data (for example servicing on a stove that does not report it) is skipped.",
@@ -2170,6 +2258,11 @@ const I18N = {
     screenApply: "Apply",
     screenCancel: "Cancel",
     screenUnsaved: "Unsaved changes",
+    connectionLabel: "Connection",
+    connectionWifi: "Wi-Fi",
+    connectionEthernet: "Ethernet (Waveshare ESP32-S3-ETH)",
+    connectionConfirm1: "Only for a Waveshare ESP32-S3-ETH. Wi-Fi will be turned off and GPIO 9–14 will be driven; on another board these pins may be used for something else. If the cable gets no address within 20 seconds, the Open-Firenet-Setup hotspot opens so you can switch back.",
+    connectionConfirm2: "Last confirmation: are you sure this bridge is a Waveshare ESP32-S3-ETH?",
     screenBoardTitle: "Hardware",
     screenBoardLabel: "Board with a screen:",
     screenBoardNone: "None",
@@ -2223,6 +2316,20 @@ const I18N = {
     logTx: "Dongle → Stove (TX)",
     txGapTitle: "Delay between frames sent to the stove",
     txGapDefault: "Default (150)",
+    extTitle: "Extensions",
+    extI2cTitle: "Shared I2C bus",
+    extI2cSda: "SDA pin (GPIO)",
+    extI2cScl: "SCL pin (GPIO)",
+    extSave: "Save",
+    extSaved: "Saved",
+    extEnabled: "Enabled",
+    extI2cReady: "Ready",
+    extI2cIdle: "Idle",
+    extError: "Error",
+    extOk: "OK",
+    extStopped: "Stopped",
+    extNotStarted: "Not started",
+    extFault: "Fault, retrying automatically",
     txGapHelp: "Applied immediately and kept after a reboot. Too low: the stove may only process one frame out of two.",
     logAuto: "Auto",
     logDownload: "Download",
@@ -2294,7 +2401,7 @@ const I18N = {
     accessSaved: "Saved ✓",
     accessError: "Could not save",
     mqttSaveFailed: "Not saved",
-    mqttStatus: { "disabled": "Disabled", "connected": "Connected", "connecting": "Connecting…", "waiting for Wi-Fi": "Waiting for Wi-Fi", "broker unreachable": "Broker unreachable", "refused: wrong user or password": "Refused: wrong user or password", "refused by the broker": "Refused by the broker", "no answer from the broker": "No answer from the broker", "connection lost": "Connection lost", "certificate not trusted": "Certificate not trusted", "secure connection failed": "Secure connection failed" },
+    mqttStatus: { "disabled": "Disabled", "connected": "Connected", "connecting": "Connecting…", "waiting for network": "Waiting for network", "broker unreachable": "Broker unreachable", "refused: wrong user or password": "Refused: wrong user or password", "refused by the broker": "Refused by the broker", "no answer from the broker": "No answer from the broker", "connection lost": "Connection lost", "certificate not trusted": "Certificate not trusted", "secure connection failed": "Secure connection failed" },
     netModePrefix: "Mode: ",
     netRssiPrefix: "RSSI Signal: ",
     joinWifi: "Join a WiFi network (2.4 GHz):",
@@ -2308,6 +2415,17 @@ const I18N = {
     stoveErrorTitle: "Stove error",
     stoveErrorCode: "Code",
     stoveErrorPelletsEmpty: "Pellet tank empty",
+    err225NoPellets: "No pellets",
+    err225Lid: "Pellet lid open",
+    err225NotIgnited: "Not ignited",
+    err225Grate: "Grate defect",
+    err225FlameSensor: "Flame sensor defect",
+    err225AugerDefect: "Auger motor defect",
+    err225AugerBlocked: "Auger motor blocked",
+    err225FlueFan: "Flue fan defect",
+    err225LowPressure: "Not enough low pressure",
+    err225AugerComm: "No communication with the auger motor",
+    err225Display: "No communication with the touch display",
     linkHintNoHostTitle: "The bridge is not connected to the stove over USB",
     linkHintNoHostDesc: "Plug the stove into the board's native USB port (labelled \"USB\", not \"UART\" or \"COM\"), with a data cable, and check that the stove is powered.",
     linkHintSilentTitle: "The stove does not answer",
@@ -2514,11 +2632,13 @@ const I18N = {
     "bakeTemp": "Temperatura del forno",
     "offsetTitle": "CALIBRAZIONE SENSORE AMBIENTE",
     "offsetSubTitle": "Correzione della temperatura ambiente",
-    "offsetDesc": "Correzione di calibrazione applicata",
+    "thermostatTitle": "Termostato",
+    "powerLevelDesc": "Livello di potenza (da 1 a 4)",
     "pageStove": "Stufa",
     "pageBridge": "Bridge",
     "pageDiag": "Diagnostica",
     "pageScreen": "Schermo",
+    "pageExtensions": "Estensioni",
     "screenTitle": "Visualizzazione",
     "screenListTitle": "Schermate mostrate",
     "screenHelp": "Scegli le informazioni mostrate dallo schermo della chiave e il loro ordine: spunta per attivare, trascina una scheda o usa le frecce per spostarla. Uno schermo senza dati (per esempio la manutenzione su una stufa che non la comunica) viene saltato.",
@@ -2548,6 +2668,11 @@ const I18N = {
     "screenApply": "Applica",
     "screenCancel": "Annulla",
     "screenUnsaved": "Modifiche non salvate",
+    connectionLabel: "Connessione",
+    connectionWifi: "Wi-Fi",
+    connectionEthernet: "Ethernet (Waveshare ESP32-S3-ETH)",
+    connectionConfirm1: "Solo per una Waveshare ESP32-S3-ETH. Il Wi-Fi verrà disattivato e verranno utilizzati i GPIO 9–14; su un’altra scheda questi pin potrebbero servire ad altro. Se la connessione via cavo non riceve un indirizzo entro 20 secondi, si apre l’hotspot Open-Firenet-Setup per consentire di tornare al Wi-Fi.",
+    connectionConfirm2: "Ultima conferma: sei sicuro che questo bridge sia una Waveshare ESP32-S3-ETH?",
     "screenBoardTitle": "Hardware",
     "screenBoardLabel": "Scheda con schermo:",
     "screenBoardNone": "Nessuna",
@@ -2609,6 +2734,20 @@ const I18N = {
     "logTx": "Dongle → Stufa (TX)",
     "txGapTitle": "Intervallo tra i frame inviati alla stufa",
     "txGapDefault": "Predefinito (150)",
+    "extTitle": "Estensioni",
+    "extI2cTitle": "Bus I2C condiviso",
+    "extI2cSda": "Pin SDA (GPIO)",
+    "extI2cScl": "Pin SCL (GPIO)",
+    "extSave": "Salva",
+    "extSaved": "Salvato",
+    "extEnabled": "Attiva",
+    "extI2cReady": "Pronto",
+    "extI2cIdle": "Inattivo",
+    "extError": "Errore",
+    "extOk": "OK",
+    "extStopped": "Fermata",
+    "extNotStarted": "Non avviata",
+    "extFault": "Guasto, nuovo tentativo automatico",
     "txGapHelp": "Applicato subito e mantenuto dopo il riavvio. Se troppo basso, la stufa potrebbe elaborare solo un frame su due.",
     "logAuto": "Auto",
     "logDownload": "Scarica",
@@ -2684,7 +2823,7 @@ const I18N = {
       "disabled": "Disabilitato",
       "connected": "Connesso",
       "connecting": "Connessione…",
-      "waiting for Wi-Fi": "In attesa del Wi-Fi",
+      "waiting for network": "In attesa della rete",
       "broker unreachable": "Broker non raggiungibile",
       "refused: wrong user or password": "Rifiutata: utente o password errati",
       "refused by the broker": "Rifiutata dal broker",
@@ -2706,6 +2845,17 @@ const I18N = {
     "stoveErrorTitle": "Errore della stufa",
     "stoveErrorCode": "Codice",
     "stoveErrorPelletsEmpty": "Serbatoio pellet vuoto",
+    "err225NoPellets": "Pellet esauriti",
+    "err225Lid": "Coperchio del serbatoio aperto",
+    "err225NotIgnited": "Mancata accensione",
+    "err225Grate": "Griglia difettosa",
+    "err225FlameSensor": "Sensore di fiamma difettoso",
+    "err225AugerDefect": "Motore della coclea difettoso",
+    "err225AugerBlocked": "Motore della coclea bloccato",
+    "err225FlueFan": "Estrattore fumi difettoso",
+    "err225LowPressure": "Depressione insufficiente",
+    "err225AugerComm": "Nessuna comunicazione con il motore della coclea",
+    "err225Display": "Nessuna comunicazione con il display touch",
     "linkHintNoHostTitle": "Il bridge non è collegato alla stufa tramite USB",
     "linkHintNoHostDesc": "Collega la stufa alla porta USB nativa della scheda (indicata come \"USB\", non \"UART\" o \"COM\") con un cavo dati e verifica che la stufa sia alimentata.",
     "linkHintSilentTitle": "La stufa non risponde",
@@ -2952,11 +3102,13 @@ const I18N = {
     bakeTemp: "Backofentemperatur",
     offsetTitle: "RAUMFÜHLER-KALIBRIERUNG",
     offsetSubTitle: "Raumtemperatur-Korrektur",
-    offsetDesc: "Angewendeter Offset",
+    thermostatTitle: "Thermostat",
+    powerLevelDesc: "Leistungsstufe (1 bis 4)",
     pageStove: "Ofen",
     pageBridge: "Stick",
     pageDiag: "Diagnose",
     pageScreen: "Display",
+    pageExtensions: "Erweiterungen",
     screenTitle: "Anzeige",
     screenListTitle: "Angezeigte Bildschirme",
     screenHelp: "Wählen Sie, was das Display des Sticks anzeigt und in welcher Reihenfolge: Häkchen zum Aktivieren, Karte ziehen oder Pfeile benutzen. Ein Bildschirm ohne Daten (zum Beispiel die Wartung bei einem Ofen, der sie nicht meldet) wird übersprungen.",
@@ -2986,6 +3138,11 @@ const I18N = {
     screenApply: "Übernehmen",
     screenCancel: "Abbrechen",
     screenUnsaved: "Nicht gespeicherte Änderungen",
+    connectionLabel: "Verbindung",
+    connectionWifi: "WLAN",
+    connectionEthernet: "Ethernet (Waveshare ESP32-S3-ETH)",
+    connectionConfirm1: "Nur für eine Waveshare ESP32-S3-ETH. WLAN wird ausgeschaltet und GPIO 9–14 werden angesteuert; auf einer anderen Platine können diese Pins anderweitig belegt sein. Wenn die Kabelverbindung innerhalb von 20 Sekunden keine IP-Adresse erhält, öffnet sich der Hotspot Open-Firenet-Setup, damit Sie wieder auf WLAN umstellen können.",
+    connectionConfirm2: "Letzte Bestätigung: Sind Sie sicher, dass diese Bridge eine Waveshare ESP32-S3-ETH ist?",
     screenBoardTitle: "Hardware",
     screenBoardLabel: "Platine mit Display:",
     screenBoardNone: "Keine",
@@ -3039,6 +3196,20 @@ const I18N = {
     logTx: "Dongle → Ofen (TX)",
     txGapTitle: "Abstand zwischen Frames zum Ofen",
     txGapDefault: "Standard (150)",
+    extTitle: "Erweiterungen",
+    extI2cTitle: "Gemeinsamer I2C-Bus",
+    extI2cSda: "SDA-Pin (GPIO)",
+    extI2cScl: "SCL-Pin (GPIO)",
+    extSave: "Speichern",
+    extSaved: "Gespeichert",
+    extEnabled: "Aktiviert",
+    extI2cReady: "Bereit",
+    extI2cIdle: "Inaktiv",
+    extError: "Fehler",
+    extOk: "OK",
+    extStopped: "Gestoppt",
+    extNotStarted: "Nicht gestartet",
+    extFault: "Störung, automatischer neuer Versuch",
     txGapHelp: "Sofort wirksam und nach einem Neustart erhalten. Zu niedrig: Der Ofen verarbeitet eventuell nur jeden zweiten Frame.",
     logAuto: "Auto",
     logDownload: "Herunterladen",
@@ -3110,7 +3281,7 @@ const I18N = {
     accessSaved: "Gespeichert ✓",
     accessError: "Speichern fehlgeschlagen",
     mqttSaveFailed: "Nicht gespeichert",
-    mqttStatus: { "disabled": "Deaktiviert", "connected": "Verbunden", "connecting": "Verbinde…", "waiting for Wi-Fi": "Warte auf WLAN", "broker unreachable": "Broker nicht erreichbar", "refused: wrong user or password": "Abgelehnt: Benutzer oder Passwort falsch", "refused by the broker": "Vom Broker abgelehnt", "no answer from the broker": "Keine Antwort vom Broker", "connection lost": "Verbindung verloren", "certificate not trusted": "Zertifikat nicht vertrauenswürdig", "secure connection failed": "Verschlüsselte Verbindung fehlgeschlagen" },
+    mqttStatus: { "disabled": "Deaktiviert", "connected": "Verbunden", "connecting": "Verbinde…", "waiting for network": "Warte auf Netzwerk", "broker unreachable": "Broker nicht erreichbar", "refused: wrong user or password": "Abgelehnt: Benutzer oder Passwort falsch", "refused by the broker": "Vom Broker abgelehnt", "no answer from the broker": "Keine Antwort vom Broker", "connection lost": "Verbindung verloren", "certificate not trusted": "Zertifikat nicht vertrauenswürdig", "secure connection failed": "Verschlüsselte Verbindung fehlgeschlagen" },
     netModePrefix: "Modus: ",
     netRssiPrefix: "RSSI Signal: ",
     joinWifi: "WLAN-Netzwerk beitreten (2,4 GHz):",
@@ -3124,6 +3295,17 @@ const I18N = {
     stoveErrorTitle: "Ofenfehler",
     stoveErrorCode: "Code",
     stoveErrorPelletsEmpty: "Pelletbehälter leer",
+    err225NoPellets: "Keine Pellets",
+    err225Lid: "Pelletbehälter-Deckel offen",
+    err225NotIgnited: "Nicht gezündet",
+    err225Grate: "Rost defekt",
+    err225FlameSensor: "Flammfühler defekt",
+    err225AugerDefect: "Schneckenmotor defekt",
+    err225AugerBlocked: "Schneckenmotor blockiert",
+    err225FlueFan: "Rauchsauger defekt",
+    err225LowPressure: "Zu wenig Unterdruck",
+    err225AugerComm: "Keine Kommunikation mit dem Schneckenmotor",
+    err225Display: "Keine Kommunikation mit dem Touch-Display",
     linkHintNoHostTitle: "Der Stick ist nicht per USB mit dem Ofen verbunden",
     linkHintNoHostDesc: "Den Ofen an den nativen USB-Anschluss der Platine anschließen (mit „USB“ beschriftet, nicht „UART“ oder „COM“), mit einem Datenkabel, und prüfen, ob der Ofen Strom hat.",
     linkHintSilentTitle: "Der Ofen antwortet nicht",
@@ -3330,11 +3512,13 @@ const I18N = {
     bakeTemp: "Temperatura del horno",
     offsetTitle: "CALIBRACIÓN DEL SENSOR DE HABITACIÓN",
     offsetSubTitle: "Desplazamiento de la temperatura de la habitación",
-    offsetDesc: "Desplazamiento de calibración aplicado",
+    thermostatTitle: "Termostato",
+    powerLevelDesc: "Nivel de potencia (de 1 a 4)",
     pageStove: "Estufa",
     pageBridge: "Pincho",
     pageDiag: "Diagnósticos",
     pageScreen: "Pantalla",
+    pageExtensions: "Extensiones",
     screenTitle: "Pantalla",
     screenListTitle: "Pantallas mostradas",
     screenHelp: "Elija lo que muestra la pantalla de la tecla y en qué orden: marque para habilitar, arrastre una tarjeta o use las flechas para moverla. Se omite una pantalla sin datos (por ejemplo, el servicio en una estufa que no los informa).",
@@ -3364,6 +3548,11 @@ const I18N = {
     screenApply: "Aplicar",
     screenCancel: "Cancelar",
     screenUnsaved: "Cambios no guardados",
+    connectionLabel: "Conexión",
+    connectionWifi: "Wi-Fi",
+    connectionEthernet: "Ethernet (Waveshare ESP32-S3-ETH)",
+    connectionConfirm1: "Solo para una Waveshare ESP32-S3-ETH. Se desactivará el Wi-Fi y se utilizarán los GPIO 9–14; en otra placa, estos pines podrían servir para otra cosa. Si la conexión por cable no recibe una dirección en 20 segundos, se abrirá el punto de acceso Open-Firenet-Setup para que pueda volver al Wi-Fi.",
+    connectionConfirm2: "Última confirmación: ¿está seguro de que este dongle es una Waveshare ESP32-S3-ETH?",
     screenBoardTitle: "Material",
     screenBoardLabel: "Placa con pantalla:",
     screenBoardNone: "Ninguna",
@@ -3417,6 +3606,20 @@ const I18N = {
     logTx: "Pincho → Estufa (TX)",
     txGapTitle: "Retraso entre tramas enviadas a la estufa",
     txGapDefault: "Por defecto (150)",
+    extTitle: "Extensiones",
+    extI2cTitle: "Bus I2C compartido",
+    extI2cSda: "Pin SDA (GPIO)",
+    extI2cScl: "Pin SCL (GPIO)",
+    extSave: "Guardar",
+    extSaved: "Guardado",
+    extEnabled: "Activada",
+    extI2cReady: "Listo",
+    extI2cIdle: "Inactivo",
+    extError: "Error",
+    extOk: "OK",
+    extStopped: "Detenida",
+    extNotStarted: "No iniciada",
+    extFault: "Avería, nuevo intento automático",
     txGapHelp: "Se aplica inmediatamente y se mantiene después de un reinicio. Demasiado bajo: la estufa puede procesar solo una de cada dos tramas.",
     logAuto: "Auto",
     logDownload: "Descargar",
@@ -3488,7 +3691,7 @@ const I18N = {
     accessSaved: "Guardado ✓",
     accessError: "No se pudo guardar",
     mqttSaveFailed: "No guardado",
-    mqttStatus: { "disabled": "Desactivado", "connected": "Conectado", "connecting": "Conectando…", "waiting for Wi-Fi": "Esperando Wi-Fi", "broker unreachable": "Broker inalcanzable", "refused: wrong user or password": "Rechazado: usuario o contraseña incorrectos", "refused by the broker": "Rechazado por el broker", "no answer from the broker": "Sin respuesta del broker", "connection lost": "Conexión perdida", "certificate not trusted": "Certificado no confiable", "secure connection failed": "Fallo en la conexión segura" },
+    mqttStatus: { "disabled": "Desactivado", "connected": "Conectado", "connecting": "Conectando…", "waiting for network": "Esperando la red", "broker unreachable": "Broker inalcanzable", "refused: wrong user or password": "Rechazado: usuario o contraseña incorrectos", "refused by the broker": "Rechazado por el broker", "no answer from the broker": "Sin respuesta del broker", "connection lost": "Conexión perdida", "certificate not trusted": "Certificado no confiable", "secure connection failed": "Fallo en la conexión segura" },
     netModePrefix: "Mode: ",
     netRssiPrefix: "Señal RSSI: ",
     joinWifi: "Conéctese a una red WiFi (2.4 GHz):",
@@ -3502,6 +3705,17 @@ const I18N = {
     stoveErrorTitle: "Error de la estufa",
     stoveErrorCode: "Código",
     stoveErrorPelletsEmpty: "Depósito de pellets vacío",
+    err225NoPellets: "Sin pellets",
+    err225Lid: "Tapa del depósito de pellets abierta",
+    err225NotIgnited: "No se ha encendido",
+    err225Grate: "Parrilla defectuosa",
+    err225FlameSensor: "Sensor de llama defectuoso",
+    err225AugerDefect: "Motor del sinfín defectuoso",
+    err225AugerBlocked: "Motor del sinfín bloqueado",
+    err225FlueFan: "Ventilador de humos defectuoso",
+    err225LowPressure: "Depresión insuficiente",
+    err225AugerComm: "Sin comunicación con el motor del sinfín",
+    err225Display: "Sin comunicación con la pantalla táctil",
     linkHintNoHostTitle: "El pincho no está conectado a la estufa por USB",
     linkHintNoHostDesc: "Conecte la estufa al puerto USB nativo de la placa (etiquetado como \"USB\", no \"UART\" o \"COM\"), con un cable de datos, y verifique que la estufa esté encendida.",
     linkHintSilentTitle: "La estufa no responde",
@@ -3722,11 +3936,13 @@ function applyLang() {
   if (document.getElementById('lblBakeTemp')) document.getElementById('lblBakeTemp').textContent = t.bakeTemp;
   if (document.getElementById('lblOffsetTitle')) document.getElementById('lblOffsetTitle').textContent = t.offsetTitle;
   if (document.getElementById('lblOffsetSubTitle')) document.getElementById('lblOffsetSubTitle').textContent = t.offsetSubTitle;
-  if (document.getElementById('lblOffsetDesc')) document.getElementById('lblOffsetDesc').textContent = t.offsetDesc;
+  if (document.getElementById('lblThermostatTitle')) document.getElementById('lblThermostatTitle').textContent = t.thermostatTitle;
+  if (document.getElementById('lblPowerLevelDesc')) document.getElementById('lblPowerLevelDesc').textContent = t.powerLevelDesc;
   document.getElementById('pageBtnStoveLbl').textContent = t.pageStove;
   document.getElementById('pageBtnBridgeLbl').textContent = t.pageBridge;
   setLbl('pageBtnDiag', t.pageDiag);
   document.getElementById('lblBridgeTabScreen').textContent = t.pageScreen;
+  if (document.getElementById('lblBridgeTabExt')) document.getElementById('lblBridgeTabExt').textContent = t.pageExtensions;
   document.getElementById('lblScreenTitle').textContent = t.screenTitle;
   document.getElementById('lblScreenBright').textContent = t.screenBright;
   document.getElementById('lblScreenDim').textContent = t.screenDim;
@@ -3799,6 +4015,12 @@ function applyLang() {
   document.getElementById('lblLogAuto').textContent = t.logAuto;
   document.getElementById('lblTxGap').textContent = t.txGapTitle;
   document.getElementById('btnTxGapDefault').textContent = t.txGapDefault;
+  document.getElementById('lblExtTitle').textContent = t.extTitle;
+  document.getElementById('lblExtI2cTitle').textContent = t.extI2cTitle;
+  document.getElementById('lblExtI2cSda').textContent = t.extI2cSda;
+  document.getElementById('lblExtI2cScl').textContent = t.extI2cScl;
+  document.getElementById('btnSaveI2c').textContent = t.extSave;
+  renderExtensionsList();
   document.getElementById('lblTxGapHelp').textContent = t.txGapHelp;
   document.getElementById('lblHcsrTitle').textContent = t.hcsrTitle;
   document.getElementById('lblHcsrEnabled').textContent = t.hcsrEnabled;
@@ -3814,6 +4036,12 @@ function applyLang() {
   setLbl('btnLogDownload', t.logDownload);
   document.getElementById('btnLogClear').textContent = t.logClear;
   setLbl('btnRestart', t.btnRestart);
+  document.getElementById('lblConnection').textContent = t.connectionLabel;
+  document.getElementById('optConnectionWifi').textContent = t.connectionWifi;
+  document.getElementById('optConnectionEthernet').textContent = t.connectionEthernet;
+  document.getElementById('lblConnectionUnsaved').textContent = t.screenUnsaved;
+  document.getElementById('btnConnectionCancel').textContent = t.screenCancel;
+  document.getElementById('btnConnectionSave').textContent = t.btnSaveWifi;
   setSensorPlaceholder();
   document.getElementById('thSensorName').textContent = t.thSensorName;
   document.getElementById('thSensorId').textContent = t.thSensorId;
@@ -3904,14 +4132,19 @@ function toast(msg) {
 function showBridgeTab(id) {
   const ids = ['bridge-net', 'bridge-mqtt', 'bridge-system'];
   ids.push('bridge-screen');
+  // The Extensions tab exists only when the firmware holds at least one extension (shown by loadExtensions()).
+  const extBtn = document.getElementById('bridgeTabBtnExt');
+  if (extBtn && extBtn.style.display !== 'none') ids.push('bridge-ext');
+  const asked = id;
   if (!ids.includes(id)) id = ids[0];
   ids.forEach(p => { const el = document.getElementById(p); if (el) el.style.display = (p === id) ? 'flex' : 'none'; });
   document.querySelectorAll('.bridge-tab').forEach(b => b.classList.remove('active'));
-  const btn = document.getElementById({ 'bridge-net': 'bridgeTabBtnNet', 'bridge-mqtt': 'bridgeTabBtnMqtt', 'bridge-system': 'bridgeTabBtnSystem', 'bridge-screen': 'bridgeTabBtnScreen' }[id]);
+  const btn = document.getElementById({ 'bridge-net': 'bridgeTabBtnNet', 'bridge-mqtt': 'bridgeTabBtnMqtt', 'bridge-system': 'bridgeTabBtnSystem', 'bridge-screen': 'bridgeTabBtnScreen', 'bridge-ext': 'bridgeTabBtnExt' }[id]);
   if (btn) btn.classList.add('active');
   if (id === 'bridge-system') loadUpdateStatus();
   if (id === 'bridge-screen') renderScreenCards();
-  try { localStorage.setItem('bridgeTab', id); } catch (e) { /* private browsing: the tab is just not remembered */ }
+  // A tab that could not be opened yet (Extensions, before the list is known) stays the remembered one.
+  if (asked === id) { try { localStorage.setItem('bridgeTab', id); } catch (e) { /* private browsing: the tab is just not remembered */ } }
 }
 
 function showCtrlTab(id) {
@@ -4007,6 +4240,61 @@ async function fetchLogs() {
   } catch (e) { /* silencieux */ }
 }
 function clearLog() { document.getElementById('logConsole').innerHTML = '(effacé, en attente…)'; }
+// --- Ethernet settings (begin)
+let ethernetBoard = null, ethernetSaving = false;
+function updateEthernetDirty() {
+  const dirty = ethernetBoard !== null && document.getElementById('ethernetBoard').value !== ethernetBoard;
+  document.getElementById('lblConnectionUnsaved').hidden = !dirty;
+  // Shown only when the choice changed, like the save bar of the Screen tab.
+  document.getElementById('connectionSaveRow').style.display = dirty || ethernetSaving ? 'flex' : 'none';
+  document.getElementById('btnConnectionCancel').disabled = !dirty || ethernetSaving;
+  document.getElementById('btnConnectionSave').disabled = !dirty || ethernetSaving;
+  document.getElementById('ethernetBoard').disabled = ethernetBoard === null || ethernetSaving;
+}
+function cancelEthernet() {
+  document.getElementById('ethernetBoard').value = ethernetBoard;
+  updateEthernetDirty();
+}
+function renderConnection(ethernet) {
+  for (const id of ['wifiSettings', 'wifiPsCard', 'wifiSignal']) {
+    document.getElementById(id).hidden = ethernet;
+    // These elements use inline flex layouts, which otherwise override the hidden attribute.
+    document.getElementById(id).style.display = ethernet ? 'none' : '';
+  }
+}
+async function loadEthernet() {
+  if (ethernetBoard !== null) return;
+  try {
+    const r = await fetch('/api/ethernet');
+    if (!r.ok) return;
+    const setting = await r.json();
+    ethernetBoard = setting.board;
+    document.getElementById('ethernetBoard').value = ethernetBoard;
+    updateEthernetDirty();
+  } catch (e) { /* retry on the next state poll */ }
+}
+async function saveEthernet() {
+  const board = document.getElementById('ethernetBoard').value;
+  if (ethernetBoard === null || board === ethernetBoard || ethernetSaving) return;
+  const t = I18N[curLang] || I18N.en;
+  ethernetSaving = true;
+  updateEthernetDirty();
+  try {
+    if (board !== 'none' && !(await askConfirm(t.connectionConfirm1, { wide: true, danger: true })
+        && await askConfirm(t.connectionConfirm2, { wide: true, danger: true }))) return;
+    const r = await fetch('/api/ethernet', {
+      method: 'POST',
+      body: new URLSearchParams({ board })
+    });
+    if (!r.ok) { toast(t.btnApplyError); return; }
+    const setting = await r.json();
+    if (setting.board !== board) { toast(t.btnApplyError); return; }
+    ethernetBoard = board;
+    await restartDongle(true);
+  } catch (e) { toast(t.btnApplyError); }
+  finally { ethernetSaving = false; updateEthernetDirty(); }
+}
+// --- Ethernet settings (end)
 async function restartDongle(confirmed) {
   if (!confirmed && !(await askConfirm(I18N[curLang].confirmRestart))) return;
   try { await fetch('/api/restart', {method: 'POST'}); } catch (e) { /* la carte redémarre */ }
@@ -4909,7 +5197,7 @@ async function sendControl(name, value) {
 const APPLY_BUTTONS = {
   btnApplyTemp: 'tempRange', btnApplyStage: 'stageRange', btnApplyFan1Area: 'fan1AreaRange',
   btnApplyFan2Area: 'fan2AreaRange', btnApplyBakeTemp: 'bakeTempRange', btnApplyFrostTemp: 'frostTempRange',
-  btnApplyRoomOffset: 'roomOffsetRange'
+  btnApplyRoomOffset: 'roomOffsetRange', btnApplyPowerLevel: 'powerLevelRange'
 };
 function sliderChanged(r) { return r.dataset.ref !== undefined && Number(r.value) !== Number(r.dataset.ref); }
 function anySliderChanged() {
@@ -5072,6 +5360,18 @@ function onRoomOffsetInput(val) {
   const num = parseFloat(val);
   if (el) el.textContent = (num > 0 ? '+' : '') + num.toFixed(1);
   setInteracting();
+}
+
+function onPowerLevelInput(val) {
+  const el = document.getElementById('powerLevelVal');
+  if (el) el.textContent = val;
+  setInteracting();
+}
+
+function applyPowerLevel() {
+  const r = document.getElementById('powerLevelRange');
+  if (!r) return;
+  applyControl('btnApplyPowerLevel', "roomSensorPower", parseInt(r.value, 10));
 }
 
 function applyRoomOffset() {
@@ -5816,6 +6116,8 @@ async function tick() {
     if (res.status === 403) { showRefused(await res.json()); return; }
     const s = await res.json();
     lastState = s;
+    loadEthernet();
+    renderConnection(s.ethernet_enabled === true);
 
     if (s.wifi_mode === 'AP' && !window.apHandled) {
       window.apHandled = true;
@@ -5852,12 +6154,22 @@ async function tick() {
       document.getElementById('hopperLidBanner').style.display = (rawS.hopperLidClosed === 0) ? 'flex' : 'none';
     }
 
-    // Stove error: code 1 is "pellet tank empty", the other codes are shown as numbers.
+    // Stove error: code 1 is "pellet tank empty", the other codes are shown as numbers. A stove with firmware 2.25 or older
+    // (numeric link) has its own bit layout: the bits its code sets are named, with the words of its own text messages.
     const errBanner = document.getElementById('stoveErrorBanner');
     if (errBanner) {
       const errCode = stObj.error_code || 0;
       if (errCode !== 0) {
-        const what = errCode === 1 ? t.stoveErrorPelletsEmpty : t.stoveErrorCode + ' ' + errCode;
+        let what = errCode === 1 ? t.stoveErrorPelletsEmpty : t.stoveErrorCode + ' ' + errCode;
+        if (s.numeric_link) {
+          const bits = [[0x1, 'err225NoPellets'], [0x2, 'err225Lid'], [0x8, 'err225NotIgnited'], [0x10, 'err225Grate'],
+            [0x20, 'err225FlameSensor'], [0x40, 'err225AugerDefect'], [0x100, 'err225AugerBlocked'], [0x1000, 'err225FlueFan'],
+            [0x2000, 'err225LowPressure'], [0x8000, 'err225AugerComm'], [0x100000, 'err225Display']];
+          const names = bits.filter(([b]) => errCode & b).map(([, k]) => t[k]);
+          const rest = bits.reduce((r, [b]) => r & ~b, errCode);
+          if (rest) names.push(t.stoveErrorCode + ' ' + errCode);
+          what = names.join(', ');
+        }
         document.getElementById('stoveErrorBannerTitle').textContent = t.stoveErrorTitle + ': ' + what;
         errBanner.style.display = 'flex';
       } else {
@@ -6127,15 +6439,26 @@ async function tick() {
       if (vo) vo.textContent = (tempOffset > 0 ? '+' : '') + tempOffset.toFixed(1);
     }
 
+    // Thermostat power level: its row shows only once the stove has sent the value (firmware 2.25, 2.28, 2.29).
+    const powerLevel = (ctrl.thermostat_power_level !== undefined) ? ctrl.thermostat_power_level : null;
+    const plRow = document.getElementById('powerLevelRow');
+    if (plRow) plRow.style.display = (powerLevel === null) ? 'none' : 'flex';
+    if (powerLevel !== null && !userInteracting) {
+      const rp = document.getElementById('powerLevelRange');
+      const vp = document.getElementById('powerLevelVal');
+      if (rp) rp.value = powerLevel;
+      if (vp) vp.textContent = powerLevel;
+    }
+
     syncApplyButtons(!userInteracting);
 
-    document.getElementById('netMode').textContent = s.wifi_mode;
+    document.getElementById('netMode').textContent = s.network_mode || s.wifi_mode;
     // The hint about the captive portal only makes sense while the bridge runs its own setup network. It is shown
     // until the bridge says it is on the home network: in a captive portal the page may get no state at all.
-    document.getElementById('captiveHint').style.display = (s.wifi_mode === 'STA') ? 'none' : '';
+    document.getElementById('captiveHint').style.display = (s.wifi_mode !== 'AP') ? 'none' : '';
     document.getElementById('netIp').textContent = s.ip;
     const rssiVal = (s.device && s.device.wifi_rssi !== undefined) ? s.device.wifi_rssi : (rawS.rssi || '--');
-    document.getElementById('netRssi').textContent = rssiVal;
+    document.getElementById('netRssi').textContent = s.network_mode === 'ETH' ? '--' : rssiVal;
 
     // CDC Link
     document.getElementById('cdcRev').textContent = s.revision;
@@ -6165,6 +6488,7 @@ async function tick() {
     const sInput = document.getElementById('sensorSearch');
     if (sInput && !sInput.value) renderSensors(rawS, '');
     if ((_screenCfg.board || 'none') !== 'none' && document.getElementById('bridge-screen').style.display !== 'none' && !document.querySelector('.scr-card.dragging')) renderScreenCards();
+    renderExtensionDashboard(s);
     setSensorPlaceholder();
   } catch(e) {
     setConn(t.offline, '');
@@ -6173,9 +6497,148 @@ async function tick() {
   }
 }
 
+let _extMeta = null;
+async function loadExtensions() {
+  try {
+    const r = await fetch('/api/extensions');
+    if (!r.ok) return;
+    _extMeta = await r.json();
+    const hasExt = !!(_extMeta.extensions && _extMeta.extensions.length > 0);
+    const extBtn = document.getElementById('bridgeTabBtnExt');
+    if (extBtn) extBtn.style.display = hasExt ? '' : 'none';
+    let wanted = null;
+    try { wanted = localStorage.getItem('bridgeTab'); } catch (e) { /* private browsing */ }
+    // The tab remembered at the last visit could not be opened before the list of extensions was known.
+    if (hasExt && wanted === 'bridge-ext' && document.getElementById('bridge-ext').style.display === 'none') showBridgeTab('bridge-ext');
+    const sda = document.getElementById('extI2cSda');
+    const scl = document.getElementById('extI2cScl');
+    if (sda && _extMeta.i2c) sda.value = _extMeta.i2c.sda >= 0 ? _extMeta.i2c.sda : '';
+    if (scl && _extMeta.i2c) scl.value = _extMeta.i2c.scl >= 0 ? _extMeta.i2c.scl : '';
+    const st = document.getElementById('extI2cStatus');
+    const tt = I18N[curLang] || I18N.en;
+    if (st && _extMeta.i2c) st.textContent = _extMeta.i2c.ready ? tt.extI2cReady : tt.extI2cIdle;
+    renderExtensionsList();
+  } catch (e) { /* ignored */ }
+}
+// The status shown for an extension: the usual ones translated, a fault with the extension's own message.
+function extStatusText(ext, t) {
+  if (ext.fault) return t.extFault + (ext.status ? ': ' + ext.status : '');
+  const known = { 'ok': t.extOk, 'stopped': t.extStopped, 'not started': t.extNotStarted };
+  return known[ext.status] || ext.status || '';
+}
+function renderExtensionsList() {
+  const list = document.getElementById('extList');
+  if (!list || !_extMeta || !_extMeta.extensions) return;
+  const t = I18N[curLang] || I18N.en;
+  list.innerHTML = '';
+  _extMeta.extensions.forEach(ext => {
+    const box = document.createElement('div');
+    box.style.cssText = 'border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px';
+    let html = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">' +
+      '<div><b>' + escHtml(ext.name) + '</b> <small style="color:var(--text-dim)">(' + escHtml(extStatusText(ext, t)) + ')</small></div>' +
+      '<label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-dim)">' + escHtml(t.extEnabled) +
+      ' <span class="switch"><input type="checkbox" id="extEn_' + escHtml(ext.id) + '"' + (ext.enabled ? ' checked' : '') + '><span class="slider-switch"></span></span></label></div>';
+    if (ext.config_fields && ext.config_fields.length) {
+      html += '<div style="display:flex;gap:10px;flex-wrap:wrap">';
+      ext.config_fields.forEach(cf => {
+        const fid = 'extCfg_' + ext.id + '_' + cf.key;
+        const unit = cf.unit ? ' (' + escHtml(cf.unit) + ')' : '';
+        if (cf.type === 'bool') {
+          html += '<label style="flex:1;min-width:140px;display:flex;align-items:center;gap:6px;font-size:0.8rem;color:var(--text-dim)">' +
+            '<input type="checkbox" id="' + escHtml(fid) + '"' + (cf.value === 'true' || cf.value === '1' ? ' checked' : '') + '> ' + escHtml(cf.label) + '</label>';
+        } else {
+          const type = (cf.type === 'int' || cf.type === 'float') ? 'number' : 'text';
+          const step = cf.type === 'float' ? '0.1' : (cf.type === 'int' ? '1' : '');
+          html += '<label style="flex:1;min-width:130px;display:flex;flex-direction:column;gap:4px;font-size:0.8rem;color:var(--text-dim)">' +
+            '<span>' + escHtml(cf.label + unit) + '</span>' +
+            '<input class="input-text" id="' + escHtml(fid) + '" type="' + type + '"' + (step ? ' step="' + step + '"' : '') +
+            ' value="' + escHtml(cf.value) + '"></label>';
+        }
+      });
+      html += '</div>';
+    }
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">' +
+      '<span id="extNote_' + escHtml(ext.id) + '" style="font-size:0.8rem;color:var(--text-dim)"></span>' +
+      '<button type="button" class="power-btn ext-save" style="padding:6px 14px;font-size:0.85rem">' + escHtml(t.extSave) + '</button></div>';
+    box.innerHTML = html;
+    box.querySelector('.ext-save').addEventListener('click', () => saveExtension(ext.id));
+    list.appendChild(box);
+  });
+}
+async function saveI2cPins() {
+  const t = I18N[curLang] || I18N.en;
+  const note = document.getElementById('extI2cNote');
+  const sdaRaw = document.getElementById('extI2cSda').value.trim();
+  const sclRaw = document.getElementById('extI2cScl').value.trim();
+  const body = { sda: sdaRaw === '' ? -1 : parseInt(sdaRaw, 10), scl: sclRaw === '' ? -1 : parseInt(sclRaw, 10) };
+  try {
+    const r = await fetch('/api/extensions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (r.ok) {
+      if (note) { note.textContent = t.extSaved; note.style.color = 'var(--green)'; }
+      loadExtensions();
+    } else if (note) { note.textContent = j.error || t.extError; note.style.color = '#ef4444'; }
+  } catch (e) { if (note) { note.textContent = t.extError; note.style.color = '#ef4444'; } }
+}
+async function saveExtension(id) {
+  const t = I18N[curLang] || I18N.en;
+  const note = document.getElementById('extNote_' + id);
+  const ext = _extMeta && _extMeta.extensions ? _extMeta.extensions.find(x => x.id === id) : null;
+  if (!ext) return;
+  const body = { id, enabled: !!document.getElementById('extEn_' + id).checked };
+  (ext.config_fields || []).forEach(cf => {
+    const el = document.getElementById('extCfg_' + id + '_' + cf.key);
+    if (!el) return;
+    body[cf.key] = (cf.type === 'bool') ? (el.checked ? 'true' : 'false') : el.value;
+  });
+  try {
+    const r = await fetch('/api/extensions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (r.ok) {
+      if (note) { note.textContent = t.extSaved; note.style.color = 'var(--green)'; }
+      loadExtensions();
+    } else if (note) {
+      note.textContent = j.error || t.extError; note.style.color = '#ef4444';
+      loadExtensions();
+    }
+  } catch (e) { if (note) { note.textContent = t.extError; note.style.color = '#ef4444'; } }
+}
+function renderExtensionDashboard(s) {
+  const host = document.getElementById('extDashboardCards');
+  if (!host) return;
+  const exts = s.extensions || {};
+  const activeIds = Object.keys(exts).filter(id => exts[id] && exts[id].enabled && exts[id].running);
+  if (activeIds.length === 0) { host.innerHTML = ''; return; }
+  let html = '';
+  activeIds.forEach(id => {
+    const st = exts[id];
+    const meta = (_extMeta && _extMeta.extensions) ? _extMeta.extensions.find(x => x.id === id) : null;
+    const title = meta ? meta.name : id;
+    const vals = st.values || {};
+    const valMeta = meta && meta.values ? meta.values : [];
+    const lines = Object.keys(vals).map(k => {
+      const vm = valMeta.find(x => x.key === k);
+      const v = vals[k];
+      if (vm && vm.is_binary) {
+        return v ? '<span style="color:#ef4444;font-size:0.8rem">⚠️ ' + escHtml(vm.label) + '</span>' : '';
+      }
+      const unit = vm && vm.unit ? vm.unit : '';
+      const lbl = vm ? vm.label : k;
+      const txt = v == null ? '--' : (typeof v === 'number' ? v.toFixed(1) : String(v));
+      return '<div style="font-size:0.85rem">' + escHtml(lbl) + ': <b>' + escHtml(txt) + '</b>' + (unit ? ' <span class="unit">' + escHtml(unit) + '</span>' : '') + '</div>';
+    }).filter(Boolean).join('');
+    // Not a data-card: these cards follow the pellets card and stay out of the layout editor.
+    html += '<div class="card" data-ext="' + escHtml(id) + '">' +
+      '<div class="card-header"><span>' + escHtml(title) + '</span></div>' +
+      '<div style="display:flex;flex-direction:column;gap:4px">' + (lines || '--') + '</div></div>';
+  });
+  host.innerHTML = html;
+}
+
 applyLang();
 try { showBridgeTab(localStorage.getItem('bridgeTab') || 'bridge-net'); } catch (e) { showBridgeTab('bridge-net'); }
 showPage(currentPage());
+loadExtensions();
 setInterval(tick, 2000);
 setInterval(fetchLogs, 1500);
 tick();
@@ -6183,3 +6646,4 @@ hydrateIcons();
 </script>
 </body>
 </html>
+
