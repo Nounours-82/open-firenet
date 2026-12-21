@@ -3,10 +3,15 @@
 ## Unreleased
 
 ### New
-- Extensions: the firmware can now hold optional modules for sensors added to the bridge, such as a pellet level sensor (to come). Each one is set up in a new "Extensions" tab of the bridge settings, with the pins of a shared I2C bus, publishes its values in `/api/state` (`extensions`) and over MQTT with Home Assistant discovery, and is described at `/api/extensions`. A module that keeps failing is stopped and started again later. The release builds hold no module yet, so the tab stays hidden. Contributed by @eisi484. (#156)
+- Extensions: the firmware can now hold optional modules for sensors added to the bridge, such as the pellet level sensors below. Each one is set up in a new "Extensions" tab of the bridge settings, with shared bus pins for I2C modules, publishes its values in `/api/state` (`extensions`) and over MQTT with Home Assistant discovery, and is described at `/api/extensions`. A module that keeps failing is stopped and started again later. Contributed by @eisi484. (#156)
+- Pellet level sensor: a VL53L0X distance sensor wired to the bridge and mounted above the pellets gives the level of the hopper (%), the pellets left (kg) and a low level alert. It is in the release firmware, off until it is enabled in Bridge > Extensions; the README tells how to wire it. Its settings and messages are shown in the language of the page. Contributed by @eisi484. (#185)
+- Optional HC-SR04 ultrasonic sensor for the pellet hopper. Set the empty and full distances and a low-level threshold in Extensions to see the fill percentage and get a low-pellet alert in the dashboard, API, MQTT and Home Assistant. Contributed by @Nounours-82. (#186)
 
-### Fixes
-- HC-SR04: restore the full-load distance calibration and save it with the other sensor settings, so it remains set after saving or restarting the bridge.
+### Changes
+- The stove model 30 is shown as PARO 2 (the PARO from serial number 231513409 on). Its MultiAir is an option: when it is fitted, use the link "My stove has MultiAir" to show its settings. (#189)
+- The amber banner of the web page shows every warning the stove reports, by name: door open, flue gas flap open, pellet lid open, not enough low pressure and the others, instead of only the pellet lid. (#189)
+- The bridge's screen names the stove's error and warning in its alert (for example "Not ignited", "Door open", "Flue gas flap open") instead of a code or only the pellet lid. (#189)
+- The stove error banner of the web page names every error the stove reports, also on firmware 2.26 to 2.29 (where it named only "pellet tank empty" and showed the others as a number), with the same words as the Home Assistant integration. (openfirenet/open-firenet-ha#88)
 
 ## v5.4.0 (2026-12-10)
 
@@ -317,4 +322,3 @@
 - Stoves without a RIKA room sensor no longer show 102.4 °C: the room temperature is reported as unavailable (`null` in the API, `--` on the web page).
 - The link no longer restarts every minute while the stove is idle: the stove only sends changes, so the bridge now checks regularly that it still answers.
 - Default delay between two frames sent to the stove lowered from 600 ms to 150 ms, for faster reactions (still adjustable from 50 to 600 ms in the Logs tab; a value you already set is kept).
-

@@ -40,11 +40,13 @@ RIKA stoves use a USB CDC dongle (the "Firenet 2.0" stick) to connect to RIKA's 
 | ESP32-S3 dev board with native USB | The board must expose the S3's USB OTG pins (GPIO19/20 = D+/D−) on its USB connector. Any connector type works (USB-A, USB-C, Micro-B) as long as it is wired to the S3's native USB, not to a UART bridge chip. |
 | Cable to stove | The stove has a USB-A socket. Use whatever cable or adapter connects your board's USB port to USB-A Male (e.g. USB-C to USB-A, or USB-A to USB-A). |
 
-### Optional HC-SR04 level sensor
+### Optional HC-SR04 hopper sensor
 
-The web page can read a container level from an HC-SR04. Power the module as specified by its manufacturer, connect its TRIG input to a free ESP32-S3 GPIO, and connect ECHO through a 5 V-to-3.3 V level shifter or voltage divider before it reaches the ESP32-S3. Connect the grounds together. Do not connect a 5 V ECHO output directly to an ESP32-S3 GPIO. Avoid GPIO19/20 (native USB); if the T-Dongle display is enabled, also avoid GPIO0-5 and GPIO38.
+The sensor is off by default. In **Key → Extensions**, configure **HC-SR04 Hopper Level** and enable it. Connect TRIG and ECHO to two distinct free GPIOs, with a common ground. Use a level shifter or voltage divider between a 5 V ECHO output and the ESP32-S3. The extension reserves its pins through the same registry as the display, Ethernet and I2C bus.
 
-The sensor is off by default. Configure and enable it in **Key → System → HC-SR04**. Set maximum height to the sensor-to-bottom distance when the container is empty and full distance to the sensor-to-pellets distance when full; the fill percentage is calibrated between those distances. The reported height is maximum height minus the measured surface distance, clamped to the configured minimum and maximum. The alert is shown when the measured height reaches or falls below its threshold. Select two distinct, otherwise unused GPIOs for TRIG and ECHO.
+Set **Distance when empty** to the sensor-to-bottom distance and **Distance when full** to the sensor-to-pellets distance at full capacity. The full distance must be at least 2 cm and less than the empty distance, which can be up to 400 cm. The fill reading ranges from 0% at the empty distance to 100% at the full distance. The low-level alert is active when the displayed fill is at or below **Low level threshold**, which defaults to 10%.
+
+Configure the extension through `/api/extensions` using ID `hcsr04` and settings `trigger_pin`, `echo_pin`, `empty_dist_cm`, `full_dist_cm` and `alert_percent`. Its `distance_cm`, `fill_percent` and `low_level` values appear under `extensions.hcsr04.values` in `/api/state` and on MQTT under `<base>/ext/hcsr04/`, with Home Assistant discovery. Without a valid echo the values are `null` in the API.
 
 ### How it connects
 
@@ -102,7 +104,7 @@ You do not have to choose: the installer, the firmware update of the bridge's pa
 
 #### Linux
 
-**Requirements:** `arduino-cli`, `esptool`, ESP32 Arduino core 3.x
+**Requirements:** `arduino-cli`, `esptool`, ESP32 Arduino core 3.x, the `VL53L0X` library by Pololu (`arduino-cli lib install VL53L0X`; or build with `-DFIRENET_EXT_PELLET=0` to leave the pellet level sensor out)
 
 ```bash
 chmod +x flash.sh
@@ -208,6 +210,39 @@ The firmware can drive the screen of the LilyGO T-Dongle-S3 (160x80) and of the 
 
 ---
 
+## Pellet level sensor (VL53L0X)
+
+The bridge can measure the level of pellets in the hopper with a VL53L0X distance sensor (the common purple
+"VL53L0X V2" I2C breakout board, a few euros) mounted above the pellets. It is part of the release firmware and
+**off by default**. Contributed by @eisi484.
+
+**Wiring**: four wires between the breakout board and the ESP32-S3 board.
+
+| Sensor | Bridge |
+|---|---|
+| `VIN` | `3.3V` |
+| `GND` | `GND` |
+| `SDA` | any free GPIO |
+| `SCL` | any free GPIO |
+
+`GPIO1` and `XSHUT` of the sensor stay unconnected. Mount the sensor at the top of the hopper, pointing down at the
+pellets, for example in a small flat housing on the hinge of the lid.
+
+**Setting up**: in **Bridge > Extensions**, enter the two GPIO numbers of the shared I2C bus and save, then enable the
+"Pellet level sensor (VL53L0X)" and set:
+
+- **Tank height**: distance from the sensor to the bottom of the hopper (cm);
+- **Distance when full**: distance from the sensor to the pellets when the hopper is full (cm);
+- **Tank capacity**: pellets in a full hopper (kg);
+- **Low level alert below**: level (%) under which the "Pellet level low" alert is on.
+
+The sensor is read every 10 seconds (average of the last 5 readings). The page shows a card with the distance, the
+level, the pellets left and the alert. The values are in `/api/state` under `extensions.pellet_level.values`,
+described at `/api/extensions`, and are published over MQTT, with Home Assistant discovery when it is ticked. After 5
+failed readings in a row the sensor is shown as faulty and the bridge tries again later.
+
+---
+
 ## Wired Ethernet (Waveshare ESP32-S3-ETH)
 
 The onboard W5500 is supported through the ESP32 core's Ethernet/lwIP driver. Enable it explicitly;
@@ -252,7 +287,7 @@ Once connected, open **`http://open-firenet.local`** in any web browser (or use 
 
 - **Modern glassmorphism UI**: mobile-first, responsive dark theme.
 - **Language selector with flags**: 🇬🇧 English / 🇫🇷 Français / 🇮🇹 Italiano / 🇩🇪 Deutsch / 🇪🇸 Español instant toggle.
-- **Live stove status header**: operational state (Off, Standby, Ignition, Start, Regulation, Cleaning, Burnoff, Splitlog), the start / stop button, the stove model and mainboard firmware once linked, room temperature, flame temperature, Wi-Fi RSSI. A red banner at the top of the page shows a stove error (by name on firmware 2.25, as a number on the others, except "pellet tank empty"), and another one shows when the pellet lid is open.
+- **Live stove status header**: operational state (Off, Standby, Ignition, Start, Regulation, Cleaning, Burnoff, Splitlog), the start / stop button, the stove model and mainboard firmware once linked, room temperature, flame temperature, Wi-Fi RSSI. A red banner at the top of the page shows the stove errors by name (a bit the page does not know is shown as the code), and an amber one shows the stove's warnings by name: pellet lid or door open, flue gas flap open, not enough low pressure... (a bit the page does not know is shown as the code).
 - **Your own layout of the Stove page**: *Customize the cards* lets you move every block (the state, each metric card, the controls) by dragging it or with arrows, make it narrower or wider, hide the metric cards, and choose 4 to 8 columns. The page is a list of lines, each with its own columns where blocks stack, so cards can sit beside the controls (which keep at least their usual width). While you arrange, the rest of the page is locked so a stray tap changes nothing. The layout is kept in your browser only: nothing is stored on the bridge.
 - **Control Deck ("Stove Controls")** with segmented navigation:
   - **🔥 Direct Controls**:
@@ -389,9 +424,9 @@ Open Firenet V2 provides a clean, unified REST JSON API with natural units (temp
 | `/api/scan` | GET | Wi-Fi networks seen by the bridge (the first call starts a scan and answers `202`) |
 | `/api/wifi` | POST | Set the Wi-Fi network (`ssid`, `pass`, form fields), then restart; also selects Wi-Fi instead of Ethernet |
 | `/api/ethernet` | GET / POST | Ethernet board (`none` or `waveshare_s3_eth`), applied after a restart |
+| `/api/extensions` | GET / POST / PUT | Extension settings, values, and shared I2C pins |
 | `/api/access` | GET / POST | Extra names under which the bridge accepts to answer |
 | `/api/wifi_power_saving` | GET / POST | Wi-Fi power saving, on or off |
-| `/api/hcsr04` | GET / POST | HC-SR04 enable, GPIOs, height limits, full distance, alert threshold, and latest level and fill percentage |
 | `/api/mqtt` | GET / POST | MQTT settings and connection status |
 | `/api/txgap` | GET / POST | Delay between frames sent to the stove, in ms (50–600, default 150) |
 | `/api/log_size` | GET / POST | Size of the history of the exchanges with the stove, in kB (16 or 32; 256 on the PSRAM version), applied at the next restart |
@@ -456,11 +491,7 @@ Since firmware 4.0 the bridge answers its own page and programs on your network 
     "air_flaps_target_percent": 0.0,
     "external_request": true,
     "ignition_count": 1671,
-    "on_off_cycles": 122,
-    "hopper_enabled": true,
-    "hopper_valid": true,
-    "hopper_fill_percent": 75,
-    "hopper_low_level": false
+    "on_off_cycles": 122
   },
   "controls": {
     "on": false,
@@ -492,7 +523,6 @@ Since firmware 4.0 the bridge answers its own page and programs on your network 
 ```
 
 - `room_temperature` is `null` and `room_sensor_connected` is `false` when no RIKA room sensor is connected.
-- With the HC-SR04 enabled in the web interface, `/api/state` also includes the hopper fill percentage and low-level alert in `sensors`; the percentage is `null` until a valid measurement is available.
 - `external_request` is the stove's external request input (the contact a room thermostat or an interlock is wired to), as the stove reports it. Over MQTT it is `openfirenet/sensors/external_request`. On firmware 2.25 it is read from the stove's code `017`.
 - `ignition_count` and `on_off_cycles` are the stove's lifetime counters of ignitions and of on / off cycles, as in its Info menu (`null` until the stove has sent them). Over MQTT: `openfirenet/sensors/ignition_count` and `openfirenet/sensors/on_off_cycles`, with Home Assistant discovery entities.
 - `stove.model`, `stove.model_name`, `stove.brand`, `stove.mainboard_version` and `stove.firmware_build` are `null` until the stove has sent them (the bridge is not linked yet).
@@ -705,4 +735,3 @@ The web page, the Home Assistant integration and the installer are in English, F
 GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later) — see [LICENSE](LICENSE)
 
 Any derivative work, including commercial forks, must be distributed under the same license with the full source code made available.
-
